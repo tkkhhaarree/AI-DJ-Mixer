@@ -1,0 +1,25 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node
+node_modules/
+
+# Audio / render output (large, regenerable)
+*.wav
+*.mp3
+*.flac
+renders/
+cache/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
