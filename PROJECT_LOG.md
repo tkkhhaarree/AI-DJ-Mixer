@@ -2,6 +2,12 @@
 
 Decisions (with reasons), experiments, measurements and learning notes, newest first.
 
+## 2026-12-25 — Python virtual environment
+
+- Created `.venv` with **Python 3.12.0** (git-ignored). Activate: `.venv\Scripts\activate`.
+- Why 3.12 rather than the also-installed 3.14: audio/ML libraries we'll likely use (Essentia, madmom, PyTorch, numba via librosa) reliably publish wheels for 3.12; 3.14 support lags and can mean source builds on Windows.
+- No packages installed yet beyond an upgraded pip (26.3.1); dependencies get added with the code that needs them.
+
 ## 2026-12-25 — Project start
 
 **Goal:** an AI DJ app that
