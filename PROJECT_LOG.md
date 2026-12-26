@@ -2,6 +2,10 @@
 
 Decisions (with reasons), experiments, measurements and learning notes, newest first.
 
+## 2026-12-26 — Click tracks for checking the beat grid by ear
+
+`click_tracks.py` writes the song (turned down to 60%) plus a short 3 kHz tick on every grid beat and a louder 1 kHz "tock" on every bar start, to `renders/clicks/` (git-ignored). With no arguments it renders the songs whose grid looks shaky (downbeat agreement or grid fit under 70%): #3, #16, #24, #30 and #42. Set positions can be given instead. #10 Breathless (95% on grid, 99% downbeat agreement) was rendered as a "known good" reference. soundfile writes MP3 directly (libsndfile 1.2.2), with no ffmpeg needed. About 1 min per song.
+
 ## 2026-12-26 — SQLite library and Beat This! neural beat tracking (analysis v5)
 
 **SQLite instead of the JSON cache.** `db.py` holds the library in one file, `data/library.db` (git-ignored, because it can be rebuilt from the audio and the CSVs). Tables:
