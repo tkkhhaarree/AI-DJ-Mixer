@@ -23,3 +23,6 @@ cache/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Song library database (rebuilt from audio + tracklists)
+*.db

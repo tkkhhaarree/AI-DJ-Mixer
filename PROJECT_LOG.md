@@ -2,6 +2,57 @@
 
 Decisions (with reasons), experiments, measurements and learning notes, newest first.
 
+## 2026-12-26 — SQLite library and Beat This! neural beat tracking (analysis v5)
+
+**SQLite instead of the JSON cache.** `db.py` holds the library in one file, `data/library.db` (git-ignored, because it can be rebuilt from the audio and the CSVs). Tables:
+- `songs`: one row per file, with every analysis result.
+- `sets`: one row per DJ set.
+- `set_tracks`: the tracks of each set in order. `song_id` is NULL when we have no audio.
+
+Arrays (beat grid, downbeats, energy curve) are stored as float32 BLOBs. Tracklist CSVs stay as the human-readable source and are re-imported on every `analyse.py` run. `check_tempo.py` and `order.py` now read from the database.
+- **Why SQLite:** built into Python, no server, one file, queryable ("all songs 138–142 BPM in 8A"), and enough for hundreds of thousands of rows. Rekordbox uses it too. A vector index (sqlite-vec / FAISS) can come later for similarity search, if brute-force numpy gets too slow.
+
+**Beat This! (CPJKU, ISMIR 2024), `final0` checkpoint, CPU, no DBN.**
+- Gives beats *and* downbeats (bar starts), which mixing needs.
+- The 81 MB checkpoint downloads from the authors' university server at about 18 KB/s (it took 67 min).
+- Its sha256 `8c328b45…8331` matches the value published by an independent ONNX export of the same checkpoint. Unofficial mirrors were not used: a checkpoint is a pickle and could run code (beat_this does load with `weights_only=True`).
+- Inference takes about 17 s for a 4.4-min song. Full analysis is now about 74 s per song (49 min for 40), up from about 33 s.
+
+**Experiment: tempo against Spotify's per-track BPM** (`check_tempo.py`, 40 songs)
+
+| Method | Median error | Within 1 BPM | Within 3% | More than 6% off |
+|---|---|---|---|---|
+| v3: librosa tracker seeded by autocorrelation | 0.57 | 62% | 90% | 5% |
+| v4: Beat This! raw beats, mean of consistent gaps | same as v3* | 62% | 92% | 5% |
+| **v5: Beat This! + constant-tempo grid fit (chosen)** | **0.40** | **68%** | **92%** | **5%** |
+
+\*The true median (`np.median`) was 0.53 for both v3 and v4, and 0.32 for v5. `check_tempo.py` reports the upper middle value of 40, which is why its numbers are higher.
+
+**The raw Beat This! output was messy on about half the songs.**
+- Some sections have extra beats: Lost Vagueness has 877 beats against about 705 expected; Remember The Future has 1351 against about 1121.
+- Bar starts disagree with each other: lots of "1-beat" and "3-beat" bars, which can't exist in 4/4 trance.
+
+The fix is what DJ software does, one constant grid per track:
+1. Rough period from the beat gaps.
+2. Scan ±3% in 0.005 BPM steps for the period where the beats' phases line up best (coherence R).
+3. Least-squares refine on the beats within 10% of a period of the grid.
+4. Bar start by majority vote of the model's downbeats.
+
+Stored per song:
+- the grid (`beats`, `downbeats`);
+- the raw model output (`beats_raw`, `downbeats_raw`), so the grid can be refitted without rerunning the model;
+- two quality checks: `grid_fit` (share of raw beats on the grid) and `downbeat_confidence` (share of raw downbeats agreeing).
+
+**Learning notes**
+- **A local fit isn't enough.** The first grid fit (rough period, then iterative fitting from the middle) left 30–45% of beats on the grid for about 15 songs. A period only 0.2% off drifts by a whole beat over 600 beats, so the fit locks onto the wrong beats far from the middle. The global coherence scan fixed it: most songs now have 80–100% of beats on the grid.
+- **Fitted tempos land on whole numbers** (128.00, 138.00, 145.00, 150.00), which is how producers set them. That's a good sign the grid is right.
+- **Two independent methods** (librosa v3 and Beat This!) agree within 1 BPM on 36/40 songs. So where both differ from Spotify (#12, #22, #27, #28, #41), Spotify's "mixed version" BPM is the likelier odd one out.
+- **Shaky downbeats** (vote under 70%): #3 Lost Vagueness 48%, #24 Tell Me 46%, #30 Vibe Regulator 53%, #16 Remember The Future 66%. Messiest grids (under 70% on grid): #42 Go All Night, #16, #3, #24. These need checking by ear before they're used for mixing.
+
+**Not checked yet:** whether the downbeats are right at all. There's no ground truth; it needs listening, e.g. a click track on the grid.
+
+**Migration note:** v5 was built from the v4 run's stored raw beats (refitted, other features copied), not by rerunning the model for 49 minutes. Same file stamps, same model output.
+
 ## 2026-12-26 — Rule-based ordering v1
 
 **What:** `order.py` gives every possible transition A → B a cost and then searches for the order with the lowest total. It runs in about 3 s for 40 songs. The cost has three parts:

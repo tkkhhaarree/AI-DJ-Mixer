@@ -7,29 +7,23 @@ neighbours. So a gap of a few percent is not always our error.
 Run:  .venv\\Scripts\\python check_tempo.py
 """
 
-import csv
-import json
-from pathlib import Path
+import db
 
-ROOT = Path(__file__).parent
-TRACKLIST = ROOT / "data" / "tracklists" / "asot_ibiza_2026.csv"
-CACHE_FILE = ROOT / "cache" / "analysis.json"
+SET_NAME = "asot_ibiza_2026"
 
 CLOSE_BPM = 1.0  # within this many BPM counts as a match
 PITCHED_PCT = 6.0  # within this many % could just be the DJ's pitch change
 
 
 def main() -> None:
-    analysis = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
-    with TRACKLIST.open(encoding="utf-8", newline="") as f:
-        rows = [r for r in csv.DictReader(f) if r["file"]]
+    rows = db.set_songs(db.connect(), SET_NAME)
 
     counts = {"match": 0, "pitched?": 0, "octave": 0, "wrong": 0}
     errors = []
     print(f"{'#':>3} {'ours':>7} {'spotify':>7} {'diff':>6}  verdict    track")
     for r in rows:
-        ours = analysis[r["file"]]["bpm"]
-        ref = float(r["mix_bpm_spotify"])
+        ours = r["bpm"]
+        ref = r["mix_bpm"]
         diff = ours - ref
         pct = abs(diff) / ref * 100
         if abs(diff) <= CLOSE_BPM:

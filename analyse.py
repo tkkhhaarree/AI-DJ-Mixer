@@ -1,29 +1,37 @@
-"""Analyse every song in the audio folder: tempo, beat grid, key and energy.
+"""Analyse every song in the audio folder: beats, downbeats, tempo, key, energy.
 
-Results are cached in cache/analysis.json, keyed by file name. A song is only
-re-analysed when its file changes (size or modified time), so re-running is cheap.
+Results go into the SQLite library (db.py, data/library.db). A song is only
+re-analysed when its file changes (size or modified time) or the analysis
+method changes (ANALYSIS_VERSION), so re-running is cheap. Tracklists in
+data/tracklists/ are (re)imported on every run.
+
+Beats and downbeats come from Beat This! (Foscarin et al., ISMIR 2024), a
+neural beat tracker. Its model file (~81 MB) downloads on first use.
 
 Run:  .venv\\Scripts\\python analyse.py
 """
 
-import json
 import time
+from datetime import datetime
 from pathlib import Path
 
 import librosa
 import numpy as np
 
+import db
+
 ROOT = Path(__file__).parent
 AUDIO_DIR = ROOT / "downloaded_mp3s"
-CACHE_FILE = ROOT / "cache" / "analysis.json"
-# Bump when the analysis method changes, so cached results get recomputed.
-ANALYSIS_VERSION = 3
+# Bump when the analysis method changes, so stored results get recomputed.
+ANALYSIS_VERSION = 5
+BEAT_MODEL = "final0"  # Beat This! checkpoint: trained on all its datasets, seed 0
 
 SAMPLE_RATE = 22050  # plenty for rhythm and key; halves the work vs 44.1 kHz
 HOP = 512  # analysis frame step, ~23 ms at 22.05 kHz
 # Dance music sits in this range. Beat trackers often lock onto half or double
 # the real tempo (an "octave error"), so estimates are folded back into it.
 TEMPO_MIN, TEMPO_MAX = 90.0, 180.0
+BEATS_PER_BAR = 4  # dance music is in 4/4
 
 # Krumhansl–Kessler key profiles: how strongly each of the 12 pitch classes
 # is felt in a major / minor key, starting from the tonic.
@@ -51,49 +59,77 @@ def fold_tempo(bpm: float) -> float:
     return bpm
 
 
-def estimate_tempo(y: np.ndarray, sr: int) -> float:
-    """Global tempo from the autocorrelation of the onset strength.
+_beat_model = None
 
-    A beat repeats every beat, bar (4 beats) and phrase, so the onset signal
-    lines up with a copy of itself shifted by those lags. Scoring the beat lag
-    together with 2x and 4x it favours the real beat over the off-beat or
-    triplet patterns that fool the beat tracker on its own (it locked onto
-    2/3 of the real tempo on several trance tracks).
+
+def beat_model():
+    """Load Beat This! once (slow: model weights, torch start-up)."""
+    global _beat_model
+    if _beat_model is None:
+        from beat_this.inference import Audio2Beats
+
+        _beat_model = Audio2Beats(checkpoint_path=BEAT_MODEL, device="cpu", dbn=False)
+    return _beat_model
+
+
+def fit_grid(beats: np.ndarray, downbeats: np.ndarray, duration: float) -> dict:
+    """Fit one constant-tempo beat grid to the model's beats, like DJ software.
+
+    Electronic tracks hold one tempo, but the model's raw beats are messy in
+    places: extra hits in some sections (up to 30% more beats than the tempo
+    allows), and its bar starts often disagree with each other. A single grid
+    t = offset + n * period fixes both:
+      1. rough period from the mean of the consistent beat gaps;
+      2. scan tempos within +-3% of it; pick the one where the most beats line
+         up (phase coherence R = |mean(exp(2*pi*i*t/period))|, 1 = perfect).
+         A global scan, because a period only 0.2% off drifts by a whole beat
+         over a 5-minute track;
+      3. least-squares refine on the beats within 10% of a period of the grid;
+      4. bar start ("the 1"): majority vote of the model's downbeats.
     """
-    hop = 128  # finer than HOP: 5.8 ms lag resolution
-    env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop)
-    env = env - env.mean()
-    ac = np.correlate(env, env, "full")[len(env) - 1 :]
-    bpms = np.arange(TEMPO_MIN, TEMPO_MAX + 0.01, 0.05)
-    lag = 60 * (sr / hop) / bpms
-    x = np.arange(len(ac))
-    score = np.interp(lag, x, ac) + 0.5 * np.interp(2 * lag, x, ac) + 0.25 * np.interp(4 * lag, x, ac)
-    return float(bpms[np.argmax(score)])
+    ibi = np.diff(beats)
+    med = np.median(ibi)
+    rough = 60 / ibi[np.abs(ibi - med) < 0.1 * med].mean()
+    periods = 60 / np.arange(rough * 0.97, rough * 1.03, 0.005)
+    phases = np.exp(2j * np.pi * beats[None, :] / periods[:, None])
+    coherence = np.abs(phases.mean(axis=1))
+    best = coherence.argmax()
+    period = periods[best]
+    offset = np.angle(phases[best].mean()) / (2 * np.pi) * period
+    for _ in range(2):
+        n = np.round((beats - offset) / period)
+        near = np.abs(beats - (offset + n * period)) < 0.1 * period
+        A = np.vstack([np.ones(near.sum()), n[near]]).T
+        (offset, period), *_ = np.linalg.lstsq(A, beats[near], rcond=None)
+    n = np.round((beats - offset) / period)
+    near = np.abs(beats - (offset + n * period)) < 0.1 * period
 
-
-def analyse_tempo(y: np.ndarray, onset_env: np.ndarray, sr: int) -> dict:
-    # Seed the beat tracker with the autocorrelation tempo and keep it tight
-    # to it, so the beat grid follows the right tempo.
-    seed = estimate_tempo(y, sr)
-    _, beat_frames = librosa.beat.beat_track(
-        onset_envelope=onset_env, sr=sr, hop_length=HOP, start_bpm=seed, tightness=400
+    first = offset - np.floor(offset / period) * period  # earliest grid beat >= 0
+    grid = np.arange(first, duration, period)
+    first_n = np.round((first - offset) / period)
+    votes = np.bincount(
+        (np.round((downbeats - offset) / period) - first_n).astype(int) % BEATS_PER_BAR,
+        minlength=BEATS_PER_BAR,
     )
-    beat_times = librosa.frames_to_time(beat_frames, sr=sr, hop_length=HOP)
-    # Electronic tracks hold one tempo, so the beat gaps give the tempo. Beat
-    # times snap to ~23 ms frames, so a *median* gap is always a whole number of
-    # frames (only 129.2 / 136.0 / 143.6 / 152.0 BPM possible around 140). The
-    # *mean* of the consistent gaps averages that rounding away. Gaps more than
-    # 10% off the median (skipped or doubled beats) are left out.
-    ibi = np.diff(beat_times)
-    consistent = ibi[np.abs(ibi - np.median(ibi)) < 0.1 * np.median(ibi)] if len(ibi) else ibi
-    bpm = fold_tempo(60.0 / float(consistent.mean())) if len(consistent) else 0.0
-    # Beat-to-beat wobble (relative); high values mean an unsteady grid.
-    stability = float(np.std(ibi) / np.mean(ibi)) if len(ibi) else 1.0
     return {
-        "bpm": round(bpm, 2),
-        "tempo_seed": round(seed, 2),  # autocorrelation estimate, kept for debugging
-        "beat_times": [round(float(t), 3) for t in beat_times],
-        "beat_irregularity": round(stability, 4),
+        "bpm": round(fold_tempo(60 / period), 2),
+        "beats": grid,
+        "downbeats": grid[int(votes.argmax()) :: BEATS_PER_BAR],
+        # share of the model's beats that sit on the grid (low = messy track)
+        "grid_fit": round(float(near.mean()), 3),
+        # share of the model's downbeats that agree with the chosen bar start
+        "downbeat_confidence": round(float(votes.max() / votes.sum()), 3),
+    }
+
+
+def analyse_beats(y: np.ndarray, sr: int) -> dict:
+    beats, downbeats = beat_model()(y, sr)
+    beats, downbeats = np.asarray(beats, float), np.asarray(downbeats, float)
+    return {
+        # the model's raw output, kept so the grid can be refitted without it
+        "beats_raw": beats,
+        "downbeats_raw": downbeats,
+        **fit_grid(beats, downbeats, len(y) / sr),
     }
 
 
@@ -129,8 +165,7 @@ def analyse_energy(y: np.ndarray, sr: int, onset_env: np.ndarray) -> dict:
         "onset_rate": round(len(onsets) / duration, 3),
         # Coarse energy curve, one value per ~10 s, for spotting intros/drops later.
         "energy_curve_db": [
-            round(float(np.mean(chunk)), 1)
-            for chunk in np.array_split(rms_db, max(1, int(duration // 10)))
+            float(np.mean(chunk)) for chunk in np.array_split(rms_db, max(1, int(duration // 10)))
         ],
     }
 
@@ -141,52 +176,75 @@ def analyse_file(path: Path) -> dict:
     y_harmonic = librosa.effects.harmonic(y)  # drums smear the key estimate
     return {
         "duration_s": round(len(y) / sr, 2),
-        **analyse_tempo(y, onset_env, sr),
+        **analyse_beats(y, sr),
         **analyse_key(y_harmonic, sr),
         **analyse_energy(y, sr, onset_env),
     }
 
 
-def add_energy_scores(results: dict) -> None:
+def save(con, sid: int, path: Path, info: dict) -> None:
+    stat = path.stat()
+    row = {
+        **info,
+        "beats": db.to_blob(info["beats"]),
+        "downbeats": db.to_blob(info["downbeats"]),
+        "beats_raw": db.to_blob(info["beats_raw"]),
+        "downbeats_raw": db.to_blob(info["downbeats_raw"]),
+        "energy_curve_db": db.to_blob(info["energy_curve_db"]),
+        "file_size": stat.st_size,
+        "file_mtime": int(stat.st_mtime),
+        "analysis_version": ANALYSIS_VERSION,
+        "analysed_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    sets = ", ".join(f"{k} = :{k}" for k in row)
+    con.execute(f"UPDATE songs SET {sets} WHERE id = :id", {**row, "id": sid})
+    con.commit()
+
+
+def update_energy_scores(con) -> None:
     """0–1 energy score per song, relative to this library.
 
     Average of the song's rank on loudness, brightness and onset rate. Ranks
     rather than raw values so no one feature dominates by its units.
     """
-    names = list(results)
+    rows = con.execute(
+        "SELECT id, loudness_db, brightness_hz, onset_rate FROM songs WHERE analysis_version IS NOT NULL"
+    ).fetchall()
     features = ["loudness_db", "brightness_hz", "onset_rate"]
-    ranks = np.zeros(len(names))
+    ranks = np.zeros(len(rows))
     for f in features:
-        values = np.array([results[n][f] for n in names])
-        ranks += values.argsort().argsort() / max(1, len(names) - 1)
-    for name, r in zip(names, ranks / len(features)):
-        results[name]["energy"] = round(float(r), 3)
+        values = np.array([r[f] for r in rows])
+        ranks += values.argsort().argsort() / max(1, len(rows) - 1)
+    con.executemany(
+        "UPDATE songs SET energy = ? WHERE id = ?",
+        [(round(float(score), 3), r["id"]) for r, score in zip(rows, ranks / len(features))],
+    )
+    con.commit()
 
 
 def main() -> None:
-    cache = json.loads(CACHE_FILE.read_text(encoding="utf-8")) if CACHE_FILE.exists() else {}
+    con = db.connect()
+    db.import_tracklists(con)
     files = sorted(AUDIO_DIR.glob("*.mp3"))
-    results = {}
     started = time.time()
     for i, path in enumerate(files, 1):
+        sid = db.song_id(con, path.name)
         stat = path.stat()
-        stamp = {"size": stat.st_size, "mtime": int(stat.st_mtime), "version": ANALYSIS_VERSION}
-        cached = cache.get(path.name)
-        if cached and cached.get("file_stamp") == stamp:
-            results[path.name] = cached
+        old = con.execute(
+            "SELECT file_size, file_mtime, analysis_version FROM songs WHERE id = ?", (sid,)
+        ).fetchone()
+        if tuple(old) == (stat.st_size, int(stat.st_mtime), ANALYSIS_VERSION):
             continue
         t = time.time()
         info = analyse_file(path)
-        info["file_stamp"] = stamp
-        results[path.name] = info
+        save(con, sid, path, info)
         print(
             f"[{i}/{len(files)}] {path.name}: {info['bpm']} BPM, {info['key']} ({info['camelot']}) "
-            f"in {time.time() - t:.1f}s"
+            f"in {time.time() - t:.1f}s",
+            flush=True,
         )
-    add_energy_scores(results)
-    CACHE_FILE.parent.mkdir(exist_ok=True)
-    CACHE_FILE.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"Analysed {len(files)} songs in {time.time() - started:.0f}s -> {CACHE_FILE}")
+    update_energy_scores(con)
+    print(f"{len(files)} songs up to date in {time.time() - started:.0f}s -> {db.DB_FILE}")
 
 
 if __name__ == "__main__":

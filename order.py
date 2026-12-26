@@ -14,14 +14,11 @@ scores compared with random shuffles, and how close our order is to his.
 Run:  .venv\\Scripts\\python order.py
 """
 
-import csv
-import json
 import random
-from pathlib import Path
 
-ROOT = Path(__file__).parent
-TRACKLIST = ROOT / "data" / "tracklists" / "asot_ibiza_2026.csv"
-CACHE_FILE = ROOT / "cache" / "analysis.json"
+import db
+
+SET_NAME = "asot_ibiza_2026"
 
 MAX_STRETCH_PCT = 6.0  # tempo change a DJ can hide by stretching
 DROP_FREE_PCT = 1.0  # slowing down by less than this costs nothing extra
@@ -126,10 +123,7 @@ def describe(order: list[int], songs: list[dict], cost: list[list[float]]) -> No
 
 
 def main() -> None:
-    analysis = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
-    with TRACKLIST.open(encoding="utf-8", newline="") as f:
-        rows = [r for r in csv.DictReader(f) if r["file"]]
-    songs = [{**r, **analysis[r["file"]]} for r in rows]  # in Armin's order
+    songs = [dict(r) for r in db.set_songs(db.connect(), SET_NAME)]  # in Armin's order
     n = len(songs)
     cost = [[transition_cost(a, b) if a is not b else 0.0 for b in songs] for a in songs]
     rng = random.Random(SEED)
