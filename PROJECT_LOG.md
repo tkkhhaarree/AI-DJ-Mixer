@@ -2,6 +2,40 @@
 
 Decisions (with reasons), experiments, measurements and learning notes, newest first.
 
+## 2026-12-26 — Rule-based ordering v1
+
+**What:** `order.py` gives every possible transition A → B a cost and then searches for the order with the lowest total. It runs in about 3 s for 40 songs. The cost has three parts:
+- **Tempo:** (|BPM change| / 6%)², capped at 4, plus an extra cost for slowing down by more than 1%.
+- **Key:** distance on the Camelot wheel. Same key, ±1 step or the relative major/minor cost 0; ±2 or a diagonal move costs 0.5; anything else costs 1.
+- **Energy:** the size of the jump in energy score.
+
+**Search:** a greedy start (always take the cheapest next song), then 20,000 random moves (move one song, or reverse a stretch), keeping any move that isn't worse. 20 restarts, fixed seed.
+
+**How it's judged against Armin's real order (40 songs, 39 transitions)**
+- **Does the cost agree with Armin?** His order costs less than 100% of 2,000 random shuffles. The rules recognise a real DJ order as far better than chance.
+- **Similarity of our order to his:** Spearman ρ (whole-order rank correlation) and the number of neighbour pairs that are shared (either direction).
+
+**Ablation** (one search run each, 10 restarts; ρ and shared pairs vary a little from run to run with search randomness)
+
+| Rules used | Armin beats random | ρ | Shared pairs |
+|---|---|---|---|
+| Tempo + key + energy (W_ENERGY 2, drop 0.5) | 100% | +0.75 | 10/39 |
+| Tempo only | 100% | +0.90 | 3/39 |
+| Key only | 98% | +0.10 | 5/39 |
+| Energy only | 89% | +0.31 | 3/39 |
+| No energy | 100% | +0.87 | 13/39 |
+| Drop penalty ×8 (4.0) | 100% | +0.89 | 12/39 |
+
+**Chosen:** drop penalty 4.0 and W_ENERGY 1.0. Result: ρ +0.89, 9/39 shared pairs, and total cost 22.6 against Armin's 61.1 (random median 177). The order climbs steadily from 128 to 155 BPM. With a weak drop penalty, the first version finished by falling from 150 back to 138, which is not how sets end.
+
+**Learning notes**
+- **Tempo sets the big shape of a set.** Tempo alone gets the overall order right (ρ 0.90), but almost none of the exact neighbours (3/39).
+- **Key decides the neighbours, when it's included.** But only 12 of Armin's 39 transitions are "compatible" by our detected keys, and 6 are near misses. Either he doesn't mix strictly by Camelot, or our key detection is often wrong. We can't tell yet; checking keys by ear or against Beatport would settle it.
+- **Energy as "smallest jump" doesn't match Armin.** He alternates harder and softer tracks within the same tempo band, so "no energy" matched best. An energy *arc* (planned peaks and dips) is probably the right rule, not smoothness.
+- **Our cost rates our order better than Armin's (22.6 vs 61.1),** so the rules capture only part of what he does. This is the gap a trained transition model would fill.
+- **One set is too small to tune on,** so the weights were only changed where the reason is general (sets build up, not down), not to chase this one set's numbers.
+- **#12 opens our order** only because our file is the wrong version (119 BPM instead of 131).
+
 ## 2026-12-26 — Analysis script v1: tempo, beats, key, energy
 
 **What:** `analyse.py` analyses every MP3 in `downloaded_mp3s/` and caches results in `cache/analysis.json` (git-ignored). The cache is keyed by file name plus size, modified time and an `ANALYSIS_VERSION`, so only new or changed songs get re-analysed. `check_tempo.py` scores our BPM against Spotify's. Tracklist saved as `data/tracklists/asot_ibiza_2026.csv`: set position, file name, YouTube id, Spotify BPM, and notes on version mismatches and gaps (positions 8, 14 and 40 have no file).
