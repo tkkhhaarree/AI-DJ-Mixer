@@ -23,6 +23,8 @@ How a song is cut up:
      and "drop" after one; stretches without drums are "breakdown". When the
      drums come back early in a breakdown (snare rolls, risers on the drum
      stem) and keep going into the next drop, that tail is the "buildup".
+     The drop starts where the bass comes in: drums that are back while the
+     bass is still out (the classic bass cut before a drop) are buildup too.
 
 Results go into the sections table (bars and seconds) and songs.phrase_offset.
 The stem bar levels are kept in songs.stem_bar_db, so relabelling after a
@@ -79,13 +81,14 @@ def phrase_offset(rel: np.ndarray) -> int:
 def find_sections(levels: np.ndarray) -> tuple[int, list[tuple[str, int, int]]]:
     """(phrase offset, [(label, start bar, end bar), ...]) covering the song."""
     rel = np.clip(levels - np.percentile(levels, 90, axis=1, keepdims=True), -40, 0)
-    drums, _bass, other, _vocals = rel
+    drums, bass, other, _vocals = rel
     n = rel.shape[1]
     offset = phrase_offset(rel)
     edges = sorted({0, n, *range(offset % BLOCK_BARS, n, BLOCK_BARS)})
     blocks = list(zip(edges[:-1], edges[1:]))
     has_drums = [bool((drums[a:b] > ON_DB).mean() >= 0.5) for a, b in blocks]
     has_other = [bool((other[a:b] > ON_DB).mean() >= 0.5) for a, b in blocks]
+    has_bass = [bool((bass[a:b] > ON_DB).mean() >= 0.5) for a, b in blocks]
 
     # short drum gaps inside the song are fills: count them as drums
     k = 0
@@ -147,6 +150,22 @@ def find_sections(levels: np.ndarray) -> tuple[int, list[tuple[str, int, int]]]:
                 sections.append(("buildup", build, b))
         else:
             sections.append((lab, a, b))
+    # the drop starts with the bass: move bassless drum blocks into the buildup
+    block_at = {a: i for i, (a, _) in enumerate(blocks)}
+    for k in range(1, len(sections)):
+        lab, a, b = sections[k]
+        prev, pa, _ = sections[k - 1]
+        if lab not in ("main", "drop") or prev not in ("breakdown", "buildup"):
+            continue
+        i = block_at[a]
+        while blocks[i][1] < b and not has_bass[i]:
+            i += 1
+        if blocks[i][0] > a:
+            sections[k] = (lab, blocks[i][0], b)
+            if prev == "buildup":
+                sections[k - 1] = (prev, pa, blocks[i][0])
+            else:
+                sections.insert(k, ("buildup", a, blocks[i][0]))
     return offset, sections
 
 
