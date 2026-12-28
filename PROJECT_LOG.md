@@ -2,6 +2,40 @@
 
 Decisions (with reasons), experiments, measurements and learning notes, newest first.
 
+## 2026-12-28 — First two-song mix (mix.py)
+
+**What:** `mix.py` renders a 32-bar stem transition between two set positions (default #31 2 The Beat → #32 Bringing It Back: both 7A, 146 → 147 BPM, both grids within 1 ms of their kicks). Output goes to `renders/mixes/` (git-ignored) as 30 s of A, the transition, then 45 s of B, with a printed timeline. Renders in about 19 s.
+
+**Transition plan** (equal-power fades, in bars of the transition):
+- bars 0–8: B's drums fade in, *without their lows*;
+- bars 8–16: B's "other" (melodies, pads) fades in;
+- bar 16: **low swap** of bass and kick lows over the last beat before the downbeat;
+- bars 16–24: B's vocals fade in;
+- bars 16–28: A's other and vocals fade out;
+- bars 24–32: A's remaining drums fade out.
+
+The transition starts 32 bars before A's last bar with drums, because extended mixes end on a phrase. B enters from its first downbeat.
+
+**Decisions**
+- **Beat matching by resampling, not time-stretching.** B is resampled by bpm_B / bpm_A (soxr_hq), so its pitch moves with tempo, like a turntable without key lock: −0.68% and −12 cents here, which is inaudible and adds no artifacts. Refused above 2%; bigger changes will need Rubber Band.
+- **Stems that sum exactly to the original:** "other" also gets the Demucs leftover (original − sum of stems), so the parts of A and B that play alone are bit-identical to the source.
+- **Loudness match:** B gets +0.9 dB, from the difference in `loudness_db`.
+
+**Measurements and fixes**
+
+| Version | Peak before limiter | Limiting |
+|---|---|---|
+| Stems, plain crossfade plan | 2.10 | — |
+| + low swap: drums split at 150 Hz, lows swapped together with the bass at bar 16 | 2.09 | max −6.8 dB, over 0.5 dB on 63% of the audio |
+| + master headroom: mix turned down so each song alone fits under 0.95 (−3.9 dB) | 1.34 | max −3.0 dB, over 0.5 dB on 7.5% of the audio, overlap only |
+
+- **Why the low swap alone didn't help:** the source MP3s decode with peaks above full scale (2 The Beat 1.42, Bringing It Back about 1.48 after gain; loud YouTube masters). So the limiter was working even on solo sections. The headroom fixed that.
+- **Beat match on the grids during the overlap:** median 0.29 ms, max 0.60 ms over 127 beats.
+- **Level every 4 bars through the transition:** −10.4 to −11.7 dB RMS, so no dip or bump. The −18 dB stretch at 1:19–1:45 is Bringing It Back's own first breakdown, which starts exactly at its bar 32, where the transition ends. That also suggests its bar grid is right.
+- **Simple limiter:** block peaks, 25 ms hold/look-ahead, smoothed gain.
+
+**Not checked yet:** how it sounds. It needs listening.
+
 ## 2026-12-28 — Grids aligned to the kick attack
 
 `check_grid.py` now also *fixes* the grid. When its self-test passes, it shifts the song's beats and downbeats by the measured kick offset and re-measures. The running total is stored in `songs.grid_shift_ms`. `analyse.py` resets it to 0, and clears the `grid_kick_*` results, whenever it re-analyses a song, because that makes a fresh grid that must be measured again.
