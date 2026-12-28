@@ -34,7 +34,7 @@ The transition starts 32 bars before A's last bar with drums, because extended m
 - **Level every 4 bars through the transition:** −10.4 to −11.7 dB RMS, so no dip or bump. The −18 dB stretch at 1:19–1:45 is Bringing It Back's own first breakdown, which starts exactly at its bar 32, where the transition ends. That also suggests its bar grid is right.
 - **Simple limiter:** block peaks, 25 ms hold/look-ahead, smoothed gain.
 
-**Not checked yet:** how it sounds. It needs listening.
+**Listening (user, first check):** "quite good blend". During 0:30–1:10 both songs are felt together, and the swap at 0:56 sounds clean. No flam or level problem was reported. This is one pair with near-equal tempos and the same key; harder pairs (bigger tempo gap, key clash, a song whose grid failed its check) are still untested.
 
 ## 2026-12-28 — Grids aligned to the kick attack
 
