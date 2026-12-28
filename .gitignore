@@ -26,3 +26,6 @@ Thumbs.db
 
 # Song library database (rebuilt from audio + tracklists)
 *.db
+
+# Demucs stems (large, regenerable)
+stems/

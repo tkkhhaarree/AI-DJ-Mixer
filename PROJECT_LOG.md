@@ -2,6 +2,22 @@
 
 Decisions (with reasons), experiments, measurements and learning notes, newest first.
 
+## 2026-12-28 — Stems with Demucs on free Colab; automatic grid checks parked
+
+**Stems:** `colab/stems_demucs.ipynb` (its code is also in `colab/separate_stems.py`, so it can be read and tested outside Colab) splits every MP3 in `My Drive/AI DJ Mixer/downloaded_mp3s` into drums, bass, vocals and other, with Demucs v4 `htdemucs` on Colab's free T4 GPU.
+- **Format:** FLAC 16-bit, 44.1 kHz stereo, at `stems/<song file name>/<stem>.flac`.
+- **Restarts:** songs that already have stems are skipped, so a disconnected session can just be rerun. Each stem is written to a temp file and renamed, so a cut-off run never leaves half-written stems.
+- **Clipping:** separated stems can peak above full scale (1.08 on Play It Louder), which FLAC would clip. All 4 stems of a song are turned down by the same gain (0.99 / peak), saved in `stems.json`; the original is stems / gain.
+- **Tested locally** on a 3 s clip: 4 stems, the rerun skips, and the stems sum back to the original within 1.8% mean relative error (Demucs isn't exactly additive).
+- **Why Colab:** Demucs on this PC's CPU takes 224 s per 30 s of audio (7.5× the song's length), so about 37 min per song and about 25 h for 40 songs. A matmul benchmark shows about 27 GFLOP/s, a slow CPU, which also explains the 74 s/song analysis. Per-song cloud options compared: Replicate (about $0.02–0.04 a song, easiest to automate), rented GPU by the hour (cheapest per song at scale), Colab free ($0, manual). Colab free is enough for 40 songs; FLAC for 40 songs is about 3.5–4 GB.
+
+**Automatic grid checks: not reliable yet, so not committed.** Tried:
+1. **Kick offset from a low-band (< 150 Hz) onset envelope.** Every song "failed", including the reference song, with a +20–80 ms bias. The 93 ms analysis window smears timing.
+2. **Low-passed envelope with a steepest-rise attack.** It tracked deliberate ±20/30 ms grid shifts on 3 of 5 songs. On sidechain-pumped tracks it locks onto the bass swelling back after each kick, because kick and bass share the low end.
+3. **Bar start from section-change novelty** (beat-synchronous mel + chroma, 4/8/16-beat windows): summing over all beats gave margins of about 1.0. Voting with only the top novelty peaks split between two neighbouring phases on most songs. Trance sections often start with a one-beat pickup or fill, so changes smear by ±1 beat.
+
+**Next:** check kick timing on the Demucs drum stem, with no bass to confuse it. For the bar start, the beat model's own downbeat agreement stays the best signal; low-agreement songs get a 4-choice listening clip.
+
 ## 2026-12-26 — Click tracks for checking the beat grid by ear
 
 `click_tracks.py` writes the song (turned down to 60%) plus a short 3 kHz tick on every grid beat and a louder 1 kHz "tock" on every bar start, to `renders/clicks/` (git-ignored). With no arguments it renders the songs whose grid looks shaky (downbeat agreement or grid fit under 70%): #3, #16, #24, #30 and #42. Set positions can be given instead. #10 Breathless (95% on grid, 99% downbeat agreement) was rendered as a "known good" reference. soundfile writes MP3 directly (libsndfile 1.2.2), with no ffmpeg needed. About 1 min per song.
