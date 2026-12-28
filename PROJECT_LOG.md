@@ -2,6 +2,26 @@
 
 Decisions (with reasons), experiments, measurements and learning notes, newest first.
 
+## 2026-12-28 — Harder pairs for the two-song mix
+
+Four of Armin's own transitions, each chosen to stress one weak spot, rendered with `mix.py`. It now also prints a **kick match**: on each beat of the overlap, B's measured kick (drum stem) minus A's. The grid match only says the two grids agree; the kick match says whether the actual kicks do.
+
+| Pair | Hard because | Tempo change | Kick match (median, 90% within, max) |
+|---|---|---|---|
+| #31 2 The Beat → #32 Bringing It Back (reference, user: "quite good") | — | −0.7% | −0.7, 1.2, 79.6* ms |
+| #23 Domino → #24 Tell Me | biggest tempo change allowed (1.4%, +25 cents); Tell Me's bar start is uncertain (downbeat confidence 0.46) | +1.4% | +5.8, 6.2, 6.9 ms |
+| #24 Tell Me → #25 ResuRection | ResuRection's beats drift (check_grid: drift 38 ms) | −1.4% | +11.6, 17.1, 26.6 ms |
+| #33 Free Mind → #34 Better Commit | key clash (11B → 4B); Free Mind's beats drift (28 ms) | 0.0% | −18.5, 22.1, 31.2 ms |
+| #35 Play It Louder → #36 Join Me | Join Me's grid failed its self-test, so was never shifted | 0.0% | −3.2, 11.3, 32.2 ms |
+
+\* one beat, most likely a fill; the rest are within about 1 ms.
+
+**Reading the numbers:** kicks under about 10 ms apart blur into one; 15–30 ms is heard as a flam. So the measurements predict that #24 → #25 and #33 → #34 will flam, #35 → #36 now and then, and #23 → #24 will be tight. The grid match stays under 2.3 ms in all of them, so the flams come from the songs' kicks moving away from their straight-tempo grids, not from the mixing.
+
+**What the numbers can't tell:** whether the bars line up (the "1"). That is the risk in #23 → #24, and only listening shows it. Also the key clash in #33 → #34.
+
+**Not checked yet:** listening.
+
 ## 2026-12-28 — First two-song mix (mix.py)
 
 **What:** `mix.py` renders a 32-bar stem transition between two set positions (default #31 2 The Beat → #32 Bringing It Back: both 7A, 146 → 147 BPM, both grids within 1 ms of their kicks). Output goes to `renders/mixes/` (git-ignored) as 30 s of A, the transition, then 45 s of B, with a printed timeline. Renders in about 19 s.

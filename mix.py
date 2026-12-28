@@ -40,6 +40,7 @@ import scipy.ndimage as nd
 import scipy.signal as ss
 import soundfile as sf
 
+import check_grid
 import db
 
 ROOT = Path(__file__).parent
@@ -101,6 +102,24 @@ def last_drum_bar(song, drums: np.ndarray) -> int:
     level = np.array(level)
     with_drums = np.nonzero(level > DRUMS_PRESENT * np.median(level))[0]
     return int(with_drums[-1])
+
+
+def kick_gaps(A, B, beats_a, beats_b, b_offset, ratio, t_start, t_end) -> np.ndarray:
+    """B's kick minus A's kick (ms), for each overlap beat where both have a clear kick.
+
+    The grid match only shows the two grids agree; this shows whether the
+    actual kicks do, which catches a grid that is off or a tempo that drifts.
+    """
+    period = 60 / A["bpm"]
+    on_a = beats_a[(beats_a >= t_start) & (beats_a < t_end)]
+    off_a = check_grid.kick_offsets(on_a, check_grid.drum_envelope(A), period)
+    # B's beats in its own (unresampled) time, so the stem envelope can be used as is
+    on_b = (on_a - b_offset) / ratio
+    src_b = beats_b / ratio
+    on_b = np.array([src_b[np.argmin(np.abs(src_b - t))] for t in on_b])
+    off_b = check_grid.kick_offsets(on_b, check_grid.drum_envelope(B), period / ratio) * ratio
+    gap = off_b - off_a
+    return gap[~np.isnan(gap)]
 
 
 def fade_curve(n_samples: int, t0: int, t1: int, fade_in: bool) -> np.ndarray:
@@ -184,6 +203,7 @@ def main() -> None:
     overlap_b = beats_b + b_offset
     overlap_b = overlap_b[(overlap_b > t_start) & (overlap_b < t_end)]
     err_ms = np.array([np.min(np.abs(beats_a - t)) for t in overlap_b]) * 1000
+    kick_gap = kick_gaps(A, B, beats_a, beats_b, b_offset, ratio, t_start, t_end)
 
     # Loud masters decode with peaks above full scale (2 The Beat: 1.42), so
     # turn the whole mix down until each song alone fits under the ceiling;
@@ -212,6 +232,10 @@ def main() -> None:
           f"{12 * np.log2(1 / ratio) * 100:+.0f} cents), B gain {20 * np.log10(gain_b):+.1f} dB")
     print(f"beat match in the overlap: median {np.median(err_ms):.2f} ms, max {err_ms.max():.2f} ms "
           f"over {len(err_ms)} beats")
+    if len(kick_gap):
+        print(f"kick match in the overlap (measured on the drum stems, B minus A): median "
+              f"{np.median(kick_gap):+.1f} ms, 90% within {np.percentile(np.abs(kick_gap), 90):.1f} ms, "
+              f"max {np.abs(kick_gap).max():.1f} ms over {len(kick_gap)} beats with both kicks")
     print(f"master gain {20 * np.log10(master_gain):+.1f} dB (loudest song peak {song_peak:.2f})")
     print(f"peak before limiter {peak_before:.2f}; limiter: max {worst_db:.1f} dB, "
           f"more than 0.5 dB on {share_limited:.1%} of the audio")
