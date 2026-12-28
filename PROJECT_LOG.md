@@ -22,7 +22,7 @@ Decisions (with reasons), experiments, measurements and learning notes, newest f
 
 **Listening check, #31 2 The Beat (user):** every section right except the drop. A few drums come back at 2:25 (bar 88), but the real drop hits at 2:31 (bar 92). The stem levels show why: bars 88–91 have the drums back but the **bass cut out** (−50 dB; a classic pre-drop bass cut, with a vocal shout in bar 91), and bar 92 is the first with drums and bass both at full level.
 - **Fix:** a drop or main section after a breakdown now starts at the first block with the bass in. Bassless drum blocks before it join the buildup. #31's drop is now 2:31.2.
-- **Effect on the library:** 19 of the 40 songs got a later drop, mostly by 4–8 bars, but 16 bars in 5 songs (#1, #7, #17, #20, #38). The 16-bar shifts may be wrong, for example a long kick-only stretch before the bass. Worth a listen.
+- **Effect on the library:** 20 of the 40 songs got at least one later drop, mostly by 4–8 bars, but by 12 bars in #1, #3 and #20, and by 16 in #7, #17 and #38. These big shifts may be wrong, for example a long kick-only stretch before the bass. Worth a listen.
 
 **Still to check:** #24 Tell Me (its first drop moved to 2:17) and #42 Go All Night (unchanged).
 
