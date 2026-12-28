@@ -2,6 +2,35 @@
 
 Decisions (with reasons), experiments, measurements and learning notes, newest first.
 
+## 2026-12-28 — Automatic beat-grid check on the Demucs drum stem
+
+**Stems on disk:** the Drive web download split the 3.3 GB `stems` folder into two zips, each with a random half of the files. Extracting both (after checking for unsafe paths and running `testzip`) gave all 160 FLACs and 40 `stems.json`, every one full length, 44.1 kHz stereo. Stems line up with the locally decoded MP3s at a cross-correlation lag of 0.0 ms, so different MP3 decoders didn't shift anything.
+
+**`check_grid.py`** (39 s for 40 songs):
+- **Method:** for every grid beat, find the kick attack on the drum stem: the first point where a ~1 ms drum envelope reaches half of the peak within ±0.2 beat, counting only clear hits (3× louder than just before).
+- **Measures:** offset (kick minus beat), spread, drift between eighths of the song, and share of beats with a kick.
+- **Self-test:** the grid is re-measured shifted by +20 and −30 ms. The check must follow the shift within 3 ms, or the song is marked "check unreliable".
+- **Results** are stored in `songs.grid_kick_*`. `_add_missing_columns()` in `db.py` now adds new SCHEMA columns to an existing database.
+
+**How the detector got there**
+
+| Version | Problem | Result |
+|---|---|---|
+| Low-pass (< 150 Hz) steepest rise on the drum stem | Hard trance kicks have a sub "boom" that peaks up to 90 ms *after* the attack: Play It Louder's full-band attack sits exactly on the grid, but its sub peaks at +90 ms | Offsets +4…+98 ms, shift test 32/40 |
+| Full-band attack (chosen) | | Shift test 35/40, spread mostly under 4 ms |
+| + only hits within 25 ms of the main offset count as kicks | Breakdowns and intros have no kick, so the search picked other drum sounds at −50…−80 ms and faked a "drift" of up to 106 ms, even on the reference song | **31 ok, 6 flagged, 3 unreliable** |
+
+**Findings**
+- **The grids are very steady.** Within a song's kick sections the offset barely moves (Together Again −12.0 → −12.9 ms over 6.5 min; Let It All Blur −14.9 → −19.3 ms over 5.5 min, a real but tiny tempo error).
+- **Each grid sits at a constant song-specific offset from the kick attack,** mostly −18 to +19 ms. Beat This! seems to mark the perceived beat, not the attack start. *This matters for mixing:* two songs on their grids can be out by the difference between their offsets, e.g. Moonfire +18.7 vs Tell Me −26.4 = 45 ms, which is a clear flam.
+- **Flagged:**
+  - #39 Satellite: grid 37 ms early.
+  - #21 Shivers, #24 Tell Me: about 27 ms late.
+  - #28 U Got 2 Know: +20 ms, loose.
+  - #25 ResuRection, #33 Free Mind: loose and drifting; maybe their tempo isn't constant.
+- **Check unreliable:** #16 Remember The Future (offset −56 ms; the self-test fails, probably because the kick sits near the window edge), #29 Special Touch, #36 Join Me.
+- **Not covered:** whether the "1" (downbeat) is right. That still relies on the beat model's own agreement score.
+
 ## 2026-12-28 — Stems with Demucs on free Colab; automatic grid checks parked
 
 **Stems:** `colab/stems_demucs.ipynb` (its code is also in `colab/separate_stems.py`, so it can be read and tested outside Colab) splits every MP3 in `My Drive/AI DJ Mixer/downloaded_mp3s` into drums, bass, vocals and other, with Demucs v4 `htdemucs` on Colab's free T4 GPU.

@@ -29,3 +29,6 @@ Thumbs.db
 
 # Demucs stems (large, regenerable)
 stems/
+
+# Downloaded archives
+*.zip

@@ -50,7 +50,12 @@ CREATE TABLE IF NOT EXISTS songs (
     brightness_hz     REAL,
     onset_rate        REAL,
     energy            REAL,                   -- 0-1, relative to the library
-    energy_curve_db   BLOB                    -- one value per ~10 s (float32)
+    energy_curve_db   BLOB,                   -- one value per ~10 s (float32)
+    grid_kick_offset_ms REAL,                 -- check_grid.py: kick minus beat, ms
+    grid_kick_spread_ms REAL,                 --   how tightly beats sit on kicks
+    grid_kick_drift_ms  REAL,                 --   offset change across the song
+    grid_kick_hits      REAL,                 --   share of beats with a drum hit
+    grid_kick_self_test INTEGER               --   1 = the check tracked test shifts
 );
 CREATE INDEX IF NOT EXISTS songs_bpm ON songs(bpm);
 CREATE INDEX IF NOT EXISTS songs_camelot ON songs(camelot);
@@ -80,7 +85,27 @@ def connect() -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     con.executescript(SCHEMA)
+    _add_missing_columns(con)
     return con
+
+
+def _add_missing_columns(con: sqlite3.Connection) -> None:
+    """Bring an older database up to SCHEMA by adding new songs columns.
+
+    CREATE TABLE IF NOT EXISTS leaves an existing table as it was, so columns
+    added to SCHEMA later are added here (their values start as NULL).
+    """
+    body = SCHEMA.split("CREATE TABLE IF NOT EXISTS songs (")[1].split(");")[0]
+    wanted = {}
+    for line in body.splitlines():
+        parts = line.split("--")[0].strip().rstrip(",").split()
+        if len(parts) >= 2:
+            wanted[parts[0]] = parts[1]
+    have = {r["name"] for r in con.execute("PRAGMA table_info(songs)")}
+    for col, kind in wanted.items():
+        if col not in have:
+            con.execute(f"ALTER TABLE songs ADD COLUMN {col} {kind}")
+    con.commit()
 
 
 def to_blob(values) -> bytes:
