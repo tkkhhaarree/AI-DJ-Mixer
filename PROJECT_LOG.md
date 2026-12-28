@@ -20,7 +20,9 @@ Four of Armin's own transitions, each chosen to stress one weak spot, rendered w
 
 **What the numbers can't tell:** whether the bars line up (the "1"). That is the risk in #23 → #24, and only listening shows it. Also the key clash in #33 → #34.
 
-**Not checked yet:** listening.
+**Listening (user):** #33 → #34 and #23 → #24 both sound like smooth transitions: no audible flam in #33 → #34 despite an 18 ms median kick gap (up to 31 ms), and no complaint about the key clash or the bars in #23 → #24.
+- **Likely reason no flam is heard:** the low swap. Only one song's kick body (below 150 Hz) plays at any time, so in the overlap the gap is only between one full kick and the other song's thin kick click. That hides much more than the 10 ms "blurs into one" rule assumes for two full kicks.
+- **So:** following each song's real beats is not urgent for this genre with the low swap. Kick gaps up to about 30 ms are acceptable for now; revisit if a mix without the low swap, or a slower genre, sounds off.
 
 ## 2026-12-28 — First two-song mix (mix.py)
 
