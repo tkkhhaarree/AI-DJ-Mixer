@@ -11,6 +11,11 @@ Decisions (with reasons), experiments, measurements and learning notes, newest f
 - **Tested locally** on a 3 s clip: 4 stems, the rerun skips, and the stems sum back to the original within 1.8% mean relative error (Demucs isn't exactly additive).
 - **Why Colab:** Demucs on this PC's CPU takes 224 s per 30 s of audio (7.5× the song's length), so about 37 min per song and about 25 h for 40 songs. A matmul benchmark shows about 27 GFLOP/s, a slow CPU, which also explains the 74 s/song analysis. Per-song cloud options compared: Replicate (about $0.02–0.04 a song, easiest to automate), rented GPU by the hour (cheapest per song at scale), Colab free ($0, manual). Colab free is enough for 40 songs; FLAC for 40 songs is about 3.5–4 GB.
 
+**First Colab run (T4):**
+- **Speed:** 40 songs in 997 s, about 25 s a song (13–47 s; the first song includes warm-up). That's about 90× faster than this PC's CPU.
+- **Memory:** about 1 GB of GPU memory and 3.8 GB of RAM.
+- **Clipping:** 39 of 40 songs needed turning down to avoid clipping, with gains from 0.61 to 0.98. Separated stems often peak above a loud master's full scale, so the gain step was necessary, not just cautious. At the lowest gain (−4.3 dB), 16-bit still leaves more than 90 dB of range.
+
 **Automatic grid checks: not reliable yet, so not committed.** Tried:
 1. **Kick offset from a low-band (< 150 Hz) onset envelope.** Every song "failed", including the reference song, with a +20–80 ms bias. The 93 ms analysis window smears timing.
 2. **Low-passed envelope with a steepest-rise attack.** It tracked deliberate ±20/30 ms grid shifts on 3 of 5 songs. On sidechain-pumped tracks it locks onto the bass swelling back after each kick, because kick and bass share the low end.
