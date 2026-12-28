@@ -20,7 +20,14 @@ those kicks 90 ms late although the grid was right.
 Self-test: the grid is also measured shifted by +20 ms and -30 ms; a working
 check must report offsets 20 ms lower / 30 ms higher (within 3 ms).
 
-Results are printed and stored in the songs table (grid_kick_* columns).
+Alignment: when the self-test passes, the grid (beats and downbeats) is
+shifted by the measured offset, so beats land on the kick attacks. Then two
+songs mixed on their grids won't flam (offsets differ by up to ~45 ms between
+songs otherwise). The total shift is kept in grid_shift_ms; analyse.py resets
+it when it re-analyses a song. Re-running is safe: an aligned grid measures
+~0 ms and is shifted by that (tiny) amount only.
+
+Results are printed and stored in the songs table (grid_* columns).
 Run:  .venv\\Scripts\\python check_grid.py
 """
 
@@ -93,9 +100,7 @@ def summarise(offsets: np.ndarray) -> dict:
     }
 
 
-def check(song) -> dict:
-    env = drum_envelope(song)
-    beats = db.from_blob(song["beats"]).astype(float)
+def check(song, env: np.ndarray, beats: np.ndarray) -> dict:
     period = 60 / song["bpm"]
     result = summarise(kick_offsets(beats, env, period))
     passed = all(
@@ -124,20 +129,33 @@ def main() -> None:
     songs = db.set_songs(con, SET_NAME)
     started = time.time()
     counts: dict[str, int] = {}
-    print(f"{'#':>3} {'bpm':>6} {'offset':>6} {'spread':>6} {'drift':>5} {'hits':>4}  verdict           track")
+    print(f"{'#':>3} {'bpm':>6} {'offset':>6} {'shift':>6} {'now':>5} {'spread':>6} {'drift':>5} {'hits':>4}"
+          f"  verdict           track")
     for s in songs:
-        r = check(s)
-        con.execute(
-            f"UPDATE songs SET {', '.join(f'{k} = :{k}' for k in r)} WHERE id = :id", {**r, "id": s["id"]}
-        )
+        env = drum_envelope(s)
+        beats = db.from_blob(s["beats"]).astype(float)
+        downbeats = db.from_blob(s["downbeats"]).astype(float)
+        before = check(s, env, beats)
+        shift_ms = before["grid_kick_offset_ms"] if before["grid_kick_self_test"] else 0.0
+        beats, downbeats = beats + shift_ms / 1000, downbeats + shift_ms / 1000
+        r = check(s, env, beats) if shift_ms else before
+        row = {
+            **r,
+            "beats": db.to_blob(beats),
+            "downbeats": db.to_blob(downbeats),
+            "grid_shift_ms": round((s["grid_shift_ms"] or 0.0) + shift_ms, 1),
+        }
+        con.execute(f"UPDATE songs SET {', '.join(f'{k} = :{k}' for k in row)} WHERE id = :id", {**row, "id": s["id"]})
         con.commit()
-        v = verdict(r)
+        v = verdict(before)
         key = "ok" if v == "ok" else ("unreliable" if v == "check unreliable" else "flagged")
         counts[key] = counts.get(key, 0) + 1
         drift = f"{r['grid_kick_drift_ms']:5.1f}" if r["grid_kick_drift_ms"] is not None else "    -"
-        print(f"{s['position']:>3} {s['bpm']:6.1f} {r['grid_kick_offset_ms']:6.1f} {r['grid_kick_spread_ms']:6.1f} "
-              f"{drift} {r['grid_kick_hits']:4.0%}  {v:<17} {s['title']}", flush=True)
-    print(f"\n{counts}  ({time.time() - started:.0f}s)")
+        print(f"{s['position']:>3} {s['bpm']:6.1f} {before['grid_kick_offset_ms']:6.1f} {shift_ms:+6.1f} "
+              f"{r['grid_kick_offset_ms']:5.1f} {r['grid_kick_spread_ms']:6.1f} {drift} {r['grid_kick_hits']:4.0%}"
+              f"  {v:<17} {s['title']}", flush=True)
+    print(f"\nbefore aligning: {counts}  ({time.time() - started:.0f}s)")
+    print("offset = measured on the grid as it was; shift = applied; now = measured after shifting")
 
 
 if __name__ == "__main__":

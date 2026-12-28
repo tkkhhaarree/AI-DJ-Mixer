@@ -2,6 +2,15 @@
 
 Decisions (with reasons), experiments, measurements and learning notes, newest first.
 
+## 2026-12-28 — Grids aligned to the kick attack
+
+`check_grid.py` now also *fixes* the grid. When its self-test passes, it shifts the song's beats and downbeats by the measured kick offset and re-measures. The running total is stored in `songs.grid_shift_ms`. `analyse.py` resets it to 0, and clears the `grid_kick_*` results, whenever it re-analyses a song, because that makes a fresh grid that must be measured again.
+- **Why:** each grid sat at its own constant offset from the kick (−28 to +37 ms). Mixing two songs on their grids would then put their kicks up to about 65 ms apart, a clear flam. With every grid on its kick attack, grid-to-grid alignment equals kick-to-kick alignment.
+- **Result:** 37 songs shifted (−28.3 to +36.7 ms); after shifting, every one measures within ±1.1 ms of its kicks. A second run shifts by under 2.1 ms (mostly 0.0), so re-running is safe. A database backup from before the shift was kept in the scratchpad.
+- **Not shifted:** the 3 songs where the self-test fails, #16 Remember The Future (−56 ms measured), #29 Special Touch (+12) and #36 Join Me (−11). Their measured offset can't be trusted.
+- **Still open:** shifting fixes a constant offset only. #25 ResuRection and #33 Free Mind still show loose and drifting beats (spread about 9–11 ms, drift about 28–38 ms), so their tempo may not be constant.
+- Deleted the two Drive download zips (3.5 GB) after confirming all 160 stems were extracted.
+
 ## 2026-12-28 — Automatic beat-grid check on the Demucs drum stem
 
 **Stems on disk:** the Drive web download split the 3.3 GB `stems` folder into two zips, each with a random half of the files. Extracting both (after checking for unsafe paths and running `testzip`) gave all 160 FLACs and 40 `stems.json`, every one full length, 44.1 kHz stereo. Stems line up with the locally decoded MP3s at a cross-correlation lag of 0.0 ms, so different MP3 decoders didn't shift anything.

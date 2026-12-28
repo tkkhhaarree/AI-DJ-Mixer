@@ -195,6 +195,13 @@ def save(con, sid: int, path: Path, info: dict) -> None:
         "file_mtime": int(stat.st_mtime),
         "analysis_version": ANALYSIS_VERSION,
         "analysed_at": datetime.now().isoformat(timespec="seconds"),
+        # a fresh grid: check_grid.py has to measure and align it again
+        "grid_shift_ms": 0.0,
+        "grid_kick_offset_ms": None,
+        "grid_kick_spread_ms": None,
+        "grid_kick_drift_ms": None,
+        "grid_kick_hits": None,
+        "grid_kick_self_test": None,
     }
     sets = ", ".join(f"{k} = :{k}" for k in row)
     con.execute(f"UPDATE songs SET {sets} WHERE id = :id", {**row, "id": sid})

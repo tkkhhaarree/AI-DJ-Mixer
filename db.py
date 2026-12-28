@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS songs (
     grid_kick_spread_ms REAL,                 --   how tightly beats sit on kicks
     grid_kick_drift_ms  REAL,                 --   offset change across the song
     grid_kick_hits      REAL,                 --   share of beats with a drum hit
-    grid_kick_self_test INTEGER               --   1 = the check tracked test shifts
+    grid_kick_self_test INTEGER,              --   1 = the check tracked test shifts
+    grid_shift_ms       REAL                  -- total shift applied to beats/downbeats
 );
 CREATE INDEX IF NOT EXISTS songs_bpm ON songs(bpm);
 CREATE INDEX IF NOT EXISTS songs_camelot ON songs(camelot);
