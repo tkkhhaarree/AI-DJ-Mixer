@@ -202,9 +202,13 @@ def save(con, sid: int, path: Path, info: dict) -> None:
         "grid_kick_drift_ms": None,
         "grid_kick_hits": None,
         "grid_kick_self_test": None,
+        # bar levels and sections hang on the old downbeats: sections.py redoes them
+        "stem_bar_db": None,
+        "phrase_offset": None,
     }
     sets = ", ".join(f"{k} = :{k}" for k in row)
     con.execute(f"UPDATE songs SET {sets} WHERE id = :id", {**row, "id": sid})
+    con.execute("DELETE FROM sections WHERE song_id = ?", (sid,))
     con.commit()
 
 

@@ -2,6 +2,26 @@
 
 Decisions (with reasons), experiments, measurements and learning notes, newest first.
 
+## 2026-12-28 — Song sections (sections.py)
+
+**What:** `sections.py` cuts every song into intro, main, breakdown, buildup, drop and outro, and stores them in a new `sections` table (bars and seconds). It is the first step to picking mix points per song instead of always mixing on A's last 32 drum bars. It runs in 2 s once the stem bar levels are stored. Measuring the levels takes about 15 s per song, mostly FLAC decoding; I seeded them from a scratchpad run so it didn't have to be repeated.
+
+**How:** it reads the level of each stem in each bar, relative to that stem's own loud parts (90th percentile), and treats a stem within 8 dB of that as "on". The rules are in the docstring. In short:
+- **intro / outro:** from the start (end) up to the first block with drums and melody, or up to where the drums stop after having played;
+- **main / drop:** drums on, before / after the first breakdown;
+- **breakdown:** no drums for at least 8 bars;
+- **buildup:** the tail of a breakdown where the drum stem is back (snare rolls, risers), leading into the next drop.
+
+**Decisions**
+- **Boundaries on a phrase grid of 4-bar blocks.** First version: boundaries wherever a level crossed the threshold. They landed on all 8 bar positions almost evenly (count by bar mod 8: 64 38 40 30 32 33 35 53), because fades cross thresholds at random bars. DJs cut on phrases, so boundaries now snap to 4-bar blocks.
+- **Phrase offset per song:** the 8-bar offset with the most change in stem levels. 24 of 40 songs give 0, so their phrases start on the first downbeat. The others give 1–7, e.g. #39 Satellite +7 and #33 Free Mind +4. Either those songs open with lead-in bars, or our downbeat grid is shifted by whole bars. `mix.py` currently assumes B's phrases start at its first downbeat, which is wrong for these songs.
+- **Drum gaps under 8 bars are fills,** not breakdowns.
+- **An intro ends when the drums stop after having played,** e.g. #42 Go All Night: a 35-bar drum intro, then a 52-bar vocal breakdown. My first rule ended the intro at any change in the drums, which cut outros to a median of 4 bars, because the drums fade in the last bar or two. With the fix the median outro is 18 bars.
+
+**Lengths over 40 songs** (count, median bars): intro 37, 24; main 31, 28; breakdown 55, 24; buildup 39, 8; drop 64, 32; outro 40, 18.
+
+**Not checked yet:** whether it matches what you hear. Next step: the user checks #31, #24 and #42 by ear.
+
 ## 2026-12-28 — Harder pairs for the two-song mix
 
 Four of Armin's own transitions, each chosen to stress one weak spot, rendered with `mix.py`. It now also prints a **kick match**: on each beat of the overlap, B's measured kick (drum stem) minus A's. The grid match only says the two grids agree; the kick match says whether the actual kicks do.

@@ -2,6 +2,7 @@
 
 Tables
   songs      one row per audio file, with the analysis results
+  sections   each song's intro, breakdowns, drops etc. (sections.py)
   sets       one row per DJ set (imported from data/tracklists/*.csv)
   set_tracks the tracks of each set in order; song_id links to songs when
              we have the audio (NULL for tracks we couldn't get)
@@ -56,10 +57,23 @@ CREATE TABLE IF NOT EXISTS songs (
     grid_kick_drift_ms  REAL,                 --   offset change across the song
     grid_kick_hits      REAL,                 --   share of beats with a drum hit
     grid_kick_self_test INTEGER,              --   1 = the check tracked test shifts
-    grid_shift_ms       REAL                  -- total shift applied to beats/downbeats
+    grid_shift_ms       REAL,                 -- total shift applied to beats/downbeats
+    stem_bar_db       BLOB,                   -- sections.py: dB per stem per bar (4 x bars)
+    phrase_offset     INTEGER                 --   bar (0-7) where 8-bar phrases start
 );
 CREATE INDEX IF NOT EXISTS songs_bpm ON songs(bpm);
 CREATE INDEX IF NOT EXISTS songs_camelot ON songs(camelot);
+
+CREATE TABLE IF NOT EXISTS sections (           -- sections.py: the song's parts, in order
+    song_id    INTEGER NOT NULL REFERENCES songs(id),
+    idx        INTEGER NOT NULL,
+    label      TEXT NOT NULL,                 -- intro, main, breakdown, buildup, drop, outro
+    start_bar  INTEGER NOT NULL,              -- index into downbeats
+    end_bar    INTEGER NOT NULL,              -- exclusive
+    start_s    REAL,
+    end_s      REAL,
+    PRIMARY KEY (song_id, idx)
+);
 
 CREATE TABLE IF NOT EXISTS sets (
     id     INTEGER PRIMARY KEY,
